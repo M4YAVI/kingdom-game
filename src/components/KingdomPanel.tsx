@@ -387,8 +387,18 @@ export function KingdomPanel({
                     Farm Frenzy 3D · Imperial Harvest &amp; Global Export
                   </div>
                   <div className="text-xs text-zinc-200">
-                    Raise 7 articulated 3D animals, craft cupcakes, cheese, banquets &amp; silk garments yourself, and sell or barter with 8 rival empires! All Gold, Food, Resources &amp; Diplomacy sync straight to Valerion.
+                    Walk up to your 3D Animal Pasture (press F) or open here! Raise 12 articulated 3D animals, hire villagers, run 6 factories &amp; export to 8 empires. Gold, Food, Citizen Happiness, Population &amp; Passive Estate Income sync live to Valerion.
                   </div>
+                  {ex.farmEstate && (
+                    <div className="mt-1.5 flex flex-wrap gap-2 text-[11px] font-bold">
+                      <span className="rounded bg-emerald-500/20 px-2 py-0.5 text-emerald-300">
+                        Tier {ex.farmEstate.tier} · {ex.farmEstate.tierName}
+                      </span>
+                      <span className="text-amber-300">+{ex.farmEstate.revenuePerMin}g/m</span>
+                      <span className="text-lime-300">+{ex.farmEstate.foodPerMin} Food/m</span>
+                      <span className="text-sky-200">{ex.farmEstate.livestockCount} Animals · {ex.farmEstate.villagerCount} Villagers</span>
+                    </div>
+                  )}
                 </div>
                 <button
                   onClick={onOpenFarmFrenzy}

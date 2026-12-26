@@ -22,6 +22,7 @@ import { KingdomPanel } from './KingdomPanel';
 import { DiplomacyPanel } from './DiplomacyPanel';
 import { TabsSandboxBar } from './TabsSandboxBar';
 import { FarmFrenzyView } from './FarmFrenzyView';
+import type { KingdomLiveContext } from '../game/farm/farmTypes';
 import { formatTroops } from '../game/wars/earthKingdoms';
 import { BOMB_SPECS, type Settings, type Stats } from '../game/types';
 
@@ -302,8 +303,10 @@ export function NewEarthView({
       },
     );
     engineRef.current = eng;
+    eng.setOnOpenFarm(() => setFarmOpen(true));
     if (import.meta.env.DEV) (window as unknown as { warsEngine?: WarsEarthEngine }).warsEngine = eng;
     return () => {
+      eng.setOnOpenFarm(null);
       eng.destroy();
       engineRef.current = null;
     };
@@ -1012,7 +1015,13 @@ export function NewEarthView({
       )}
 
       {hud?.prompt && !hud.mapOpen && !hud.kingdomOpen && (
-        <div className="pointer-events-none absolute bottom-40 left-1/2 -translate-x-1/2 rounded-lg border border-amber-300/50 bg-black/80 px-4 py-1.5 text-sm font-bold text-amber-100">
+        <div
+          className={`pointer-events-none absolute bottom-40 left-1/2 -translate-x-1/2 rounded-lg border px-4 py-1.5 text-sm font-bold shadow-lg ${
+            hud.prompt.includes('FARM FRENZY')
+              ? 'border-emerald-300/80 bg-emerald-950/90 text-emerald-100 shadow-[0_0_20px_rgba(16,185,129,0.4)]'
+              : 'border-amber-300/50 bg-black/80 text-amber-100'
+          }`}
+        >
           {hud.prompt}
         </div>
       )}
@@ -1176,13 +1185,33 @@ export function NewEarthView({
       )}
 
       {/* Fullscreen 3D Farm Frenzy: Imperial Farm Tycoon synced live to your Kingdom! */}
-      {farmOpen && (
-        <FarmFrenzyView
-          connectedToKingdom
-          onSyncToKingdom={(reward) => engineRef.current?.applyFarmSync(reward)}
-          onClose={closeFarmFrenzy}
-        />
-      )}
+      {farmOpen && (() => {
+        let kingdomContext: KingdomLiveContext | undefined;
+        if (hud) {
+          const ours = hud.forts.filter((f) => f.kingdom === 'valerion');
+          const population = ours.reduce((sum, f) => sum + Math.round(f.population), 0);
+          const avgUnrest = ours.length > 0 ? ours.reduce((sum, f) => sum + f.unrest, 0) / ours.length : 0;
+          kingdomContext = {
+            kingdomName: hud.kingdomName,
+            gold: hud.money,
+            food: hud.goods.food,
+            fish: hud.goods.fish,
+            population,
+            avgUnrest,
+            troops: hud.ourTotalTroops,
+            legitimacy: Math.round(hud.extras.dynasty.legitimacy),
+            activeCrisis: hud.hereCrisis,
+          };
+        }
+        return (
+          <FarmFrenzyView
+            connectedToKingdom
+            kingdomContext={kingdomContext}
+            onSyncToKingdom={(reward) => engineRef.current?.applyFarmSync(reward)}
+            onClose={closeFarmFrenzy}
+          />
+        );
+      })()}
     </div>
   );
 }
