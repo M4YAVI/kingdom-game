@@ -18,6 +18,7 @@ import {
   type BiomeId,
   type FarmHudSnap,
   type FarmSyncReward,
+  type KingdomLiveContext,
   type ProductId,
 } from '../game/farm/farmTypes';
 import type { KingdomId } from '../game/wars/earthKingdoms';
@@ -33,10 +34,12 @@ function fmtTime(sec: number): string {
 
 export function FarmFrenzyView({
   connectedToKingdom = false,
+  kingdomContext,
   onSyncToKingdom,
   onClose,
 }: {
   connectedToKingdom?: boolean;
+  kingdomContext?: KingdomLiveContext;
   onSyncToKingdom?: (reward: FarmSyncReward) => void;
   onClose: () => void;
 }) {
@@ -290,6 +293,26 @@ export function FarmFrenzyView({
                 )}
                 <span className="text-sky-300 tabular-nums">WATER {hud.water}/{hud.maxWater}</span>
               </div>
+              {connectedToKingdom && kingdomContext && (
+                <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 border-t border-white/10 pt-1 text-[10.5px] font-bold">
+                  <span className="rounded bg-blue-500/20 px-1.5 py-0.5 text-[9.5px] font-black uppercase tracking-wider text-blue-300">
+                    {kingdomContext.kingdomName} LIVE
+                  </span>
+                  <span className="text-emerald-300 tabular-nums">Treasury {kingdomContext.gold.toLocaleString()}g</span>
+                  <span className={kingdomContext.food < 60 ? 'animate-pulse text-red-300 tabular-nums' : 'text-lime-300 tabular-nums'}>
+                    Food {kingdomContext.food}
+                  </span>
+                  <span className="text-sky-200 tabular-nums">
+                    People {kingdomContext.population.toLocaleString()} ({Math.max(0, 100 - Math.round(kingdomContext.avgUnrest * 100))}% Happy)
+                  </span>
+                  <span className="text-amber-200 tabular-nums">Crown {kingdomContext.legitimacy}%</span>
+                  {kingdomContext.activeCrisis !== 'none' && (
+                    <span className="rounded bg-red-600/80 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-white">
+                      {kingdomContext.activeCrisis} CRISIS
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -654,9 +677,10 @@ export function FarmFrenzyView({
             <button
               disabled={totalFoodReady <= 0}
               onClick={() => engineRef.current?.supplyKingdomWithFood()}
+              title="Send farm food to feed your people & army, calm unrest, grow population & stock royal feasts!"
               className="rounded-xl border border-lime-400/60 bg-lime-950/80 px-3 py-2 text-xs font-bold text-lime-200 transition enabled:hover:bg-lime-800/80 disabled:opacity-40"
             >
-              FEED KINGDOM (+{totalFoodReady})
+              FEED PEOPLE &amp; KINGDOM (+{totalFoodReady})
             </button>
 
             <button

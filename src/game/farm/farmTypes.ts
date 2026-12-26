@@ -224,6 +224,27 @@ export interface TradeContract {
   maxTime: number;
 }
 
+export interface FarmEstateSnapshot {
+  tier: number;
+  tierName: string;
+  livestockCount: number;
+  villagerCount: number;
+  revenuePerMin: number;
+  foodPerMin: number;
+}
+
+export interface KingdomLiveContext {
+  kingdomName: string;
+  gold: number;
+  food: number;
+  fish: number;
+  population: number;
+  avgUnrest: number; // 0..1
+  troops: number;
+  legitimacy: number;
+  activeCrisis: 'none' | 'drought' | 'plague' | 'zombie';
+}
+
 export interface FarmSyncReward {
   goldDelta: number;
   foodDelta: number;
@@ -232,6 +253,12 @@ export interface FarmSyncReward {
   stoneDelta: number;
   oreDelta: number;
   metalDelta: number;
+  unrestDelta?: number;
+  populationDelta?: number;
+  manpowerDelta?: number;
+  feastsDelta?: number;
+  legitimacyDelta?: number;
+  estateSync?: FarmEstateSnapshot;
   relationBoost?: { kingdomId: KingdomId; delta: number; reason: string };
   headline?: string;
 }

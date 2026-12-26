@@ -51,6 +51,7 @@ import {
   type BiomeId,
   type FactoryId,
   type FarmDisaster,
+  type FarmEstateSnapshot,
   type FarmHudSnap,
   type FarmSeason,
   type FarmSyncReward,
@@ -586,6 +587,7 @@ export class FarmFrenzyEngine {
 
     this.syncWarehouseVisuals();
     this.applySeasonAtmosphere();
+    this.syncEstateToKingdom();
     this.persist();
     this.pushHud();
   }
@@ -807,6 +809,7 @@ export class FarmFrenzyEngine {
     this.shake(0.35, 0.25);
     this.spawnBurst(new THREE.Vector3(0, 2, 0), 0xfacc15, 28, 6);
     this.showBanner(`FARM EXPANDED: ${next.name.toUpperCase()}!`, `Max ${next.maxLivestock} Animals · +${next.passiveGoldPerMin}g/min Estate Revenue!`, '#4ade80');
+    this.syncEstateToKingdom(`FARM ESTATE EXPANDED TO ${next.name.toUpperCase()} — CITIZENS PROSPER!`);
     this.persist();
     this.pushHud();
   }
@@ -830,6 +833,7 @@ export class FarmFrenzyEngine {
     this.audio.play('breed');
     this.spawnBurst(new THREE.Vector3(v.x, 1.2, v.z), spec.tunicHex, 14, 3.8);
     this.addPopup(new THREE.Vector3(v.x, 1.9, v.z), `Hired ${spec.name}!`, spec.color, 1.15);
+    this.syncEstateToKingdom();
     this.persist();
     this.pushHud();
   }
@@ -962,6 +966,7 @@ export class FarmFrenzyEngine {
       rolledGolden ? 1.25 : 1.0,
     );
     if (rolledGolden) this.audio.play('breed');
+    this.syncEstateToKingdom();
     this.persist();
     this.pushHud();
   }
@@ -986,6 +991,7 @@ export class FarmFrenzyEngine {
       slot.level === 1 ? `${spec.short} Built!` : `${spec.short} Lv.${slot.level}!`,
       '#facc15',
     );
+    this.syncEstateToKingdom();
     this.persist();
     this.pushHud();
   }
@@ -1170,6 +1176,7 @@ export class FarmFrenzyEngine {
     if (country && barterForResource) {
       const cashPart = Math.round(grossGold * 0.45);
       const resQty = Math.max(15, Math.round((grossGold / 100) * country.barterQtyPer100g));
+      const popGain = Math.max(25, Math.round(grossGold * 0.2));
       this.truckPayloadGold = cashPart;
       this.truckBonusSync = {
         goldDelta: cashPart,
@@ -1179,15 +1186,19 @@ export class FarmFrenzyEngine {
         stoneDelta: country.barterResource === 'stone' ? resQty : 0,
         oreDelta: country.barterResource === 'ore' ? resQty : 0,
         metalDelta: country.barterResource === 'metal' ? resQty : 0,
+        unrestDelta: -Math.min(0.08, 0.02 + grossGold / 18000),
+        populationDelta: popGain,
+        estateSync: this.buildEstateSnapshot(),
         relationBoost: {
           kingdomId: country.kingdomId,
           delta: Math.min(18, 4 + Math.floor(grossGold / 220)),
           reason: `Farm barter export with ${country.short}`,
         },
-        headline: `FARM CARAVAN BARTERED WITH ${country.short}: +${resQty} ${country.barterResource.toUpperCase()} & +${cashPart}g!`,
+        headline: `FARM CARAVAN BARTERED WITH ${country.short}: +${resQty} ${country.barterResource.toUpperCase()}, +${cashPart}g & +${popGain} CITIZENS!`,
       };
       this.showBanner(`BARTER CARAVAN → ${country.short}`, `Trading for +${resQty} ${country.barterResource.toUpperCase()} & +${cashPart}g!`, country.color);
     } else if (country) {
+      const popGain = Math.max(30, Math.round(grossGold * 0.25));
       this.truckPayloadGold = grossGold;
       this.truckBonusSync = {
         goldDelta: grossGold,
@@ -1197,15 +1208,19 @@ export class FarmFrenzyEngine {
         stoneDelta: 0,
         oreDelta: 0,
         metalDelta: 0,
+        unrestDelta: -Math.min(0.08, 0.02 + grossGold / 16000),
+        populationDelta: popGain,
+        estateSync: this.buildEstateSnapshot(),
         relationBoost: {
           kingdomId: country.kingdomId,
           delta: Math.min(14, 3 + Math.floor(grossGold / 280)),
           reason: `Luxury export sold to ${country.short}`,
         },
-        headline: `FARM EXPORTS SOLD TO ${country.short} FOR +${grossGold}g!`,
+        headline: `FARM EXPORTS SOLD TO ${country.short}: +${grossGold}g & +${popGain} CITIZENS PROSPER!`,
       };
       this.showBanner(`EXPORTING TO ${country.short}!`, `Cargo value: +${grossGold.toLocaleString()}g`, country.color);
     } else {
+      const popGain = Math.max(20, Math.round(grossGold * 0.18));
       this.truckPayloadGold = grossGold;
       this.truckBonusSync = {
         goldDelta: grossGold,
@@ -1215,6 +1230,10 @@ export class FarmFrenzyEngine {
         stoneDelta: 0,
         oreDelta: 0,
         metalDelta: 0,
+        unrestDelta: -Math.min(0.06, 0.015 + grossGold / 20000),
+        populationDelta: popGain,
+        estateSync: this.buildEstateSnapshot(),
+        headline: `FARM MARKET SALE: +${grossGold}g & +${popGain} CITIZENS PROSPER!`,
       };
       this.addPopup(this.truckHomePos, `Truck Departed (${grossGold}g)`, '#4ade80');
     }
@@ -1261,6 +1280,8 @@ export class FarmFrenzyEngine {
     this.spawnBurst(this.warehousePos.clone().add(new THREE.Vector3(0, 2.5, 0)), 0xfacc15, 20, 5.2);
 
     const res = contract.rewardResource;
+    const popBoost = Math.max(60, Math.round(goldBonus * 0.3));
+    const menBoost = Math.max(20, Math.round(goldBonus * 0.08));
     this.onSyncToKingdom?.({
       goldDelta: goldBonus,
       foodDelta: res?.good === 'food' ? res.qty : 0,
@@ -1269,12 +1290,17 @@ export class FarmFrenzyEngine {
       stoneDelta: res?.good === 'stone' ? res.qty : 0,
       oreDelta: res?.good === 'ore' ? res.qty : 0,
       metalDelta: res?.good === 'metal' ? res.qty : 0,
+      unrestDelta: -0.06,
+      populationDelta: popBoost,
+      manpowerDelta: menBoost,
+      legitimacyDelta: 2,
+      estateSync: this.buildEstateSnapshot(),
       relationBoost: {
         kingdomId: contract.kingdomId,
         delta: contract.rewardRelation,
         reason: `Fulfilled ${contract.title}`,
       },
-      headline: `EXPORT CONTRACT COMPLETE FOR ${contract.countryName}: +${goldBonus}g, +${contract.rewardRelation} RELATION!`,
+      headline: `EXPORT CONTRACT FOR ${contract.countryName}: +${goldBonus}g, +${popBoost} POP, +${menBoost} MEN & +${contract.rewardRelation} RELATION!`,
     });
 
     this.showBanner(
@@ -1317,6 +1343,13 @@ export class FarmFrenzyEngine {
     this.audio.play('coin');
     this.spawnBurst(this.warehousePos.clone().add(new THREE.Vector3(0, 2, 0)), 0x4ade80, 18, 4.5);
 
+    const totalNourishment = totalFood + totalFish;
+    const unrestRelief = -Math.min(0.28, 0.05 + totalNourishment / 1400);
+    const popGain = Math.max(40, Math.round(totalNourishment * 1.4));
+    const menGain = Math.max(15, Math.round(totalNourishment * 0.32));
+    const feastsGain = Math.max(1, Math.floor(totalNourishment / 90));
+    const legitGain = totalNourishment >= 150 ? 2 : 1;
+
     this.onSyncToKingdom?.({
       goldDelta: stipendGold,
       foodDelta: totalFood,
@@ -1325,12 +1358,18 @@ export class FarmFrenzyEngine {
       stoneDelta: 0,
       oreDelta: 0,
       metalDelta: 0,
-      headline: `ROYAL FARM SUPPLIED VALERION ARMY: +${totalFood} FOOD, +${totalFish} FISH & +${stipendGold}g!`,
+      unrestDelta: unrestRelief,
+      populationDelta: popGain,
+      manpowerDelta: menGain,
+      feastsDelta: feastsGain,
+      legitimacyDelta: legitGain,
+      estateSync: this.buildEstateSnapshot(),
+      headline: `ROYAL FARM FED THE PEOPLE: +${totalFood} FOOD, +${totalFish} FISH, -${Math.round(-unrestRelief * 100)}% UNREST, +${popGain} POP & +${menGain} MEN!`,
     });
 
     this.showBanner(
-      'VALERION ARMY SUPPLIED!',
-      `+${totalFood} Kingdom Food · +${totalFish} Fish · +${stipendGold}g Royal Stipend`,
+      'KINGDOM & PEOPLE FED!',
+      `+${totalFood} Food · -${Math.round(-unrestRelief * 100)}% Unrest · +${popGain} Pop · +${menGain} Men · +${feastsGain} Feasts`,
       '#4ade80',
     );
     this.persist();
@@ -1634,6 +1673,48 @@ export class FarmFrenzyEngine {
     if (this.disaster === 'drought' || this.disaster === 'blizzard') rev *= 0.7;
     if (this.feverActive) rev *= 1.5;
     return Math.round(rev);
+  }
+
+  private computeFoodPerMin(): number {
+    let food = 0;
+    for (const a of this.animals) {
+      if (a.isHelper) continue;
+      const spec = LIVESTOCK[a.species as LivestockSpecies];
+      const prod = PRODUCTS[spec.product];
+      const baseFood = prod.kingdomFood > 0 ? prod.kingdomFood : 4;
+      food += (baseFood / Math.max(6, spec.produceInterval)) * 22 * (a.golden ? 1.5 : 1);
+    }
+    for (const s of this.factories.values()) {
+      if (s.level > 0) food += s.level * 5;
+    }
+    return Math.round(food);
+  }
+
+  private buildEstateSnapshot(): FarmEstateSnapshot {
+    const tier = FARM_TIERS[Math.min(FARM_TIERS.length - 1, this.farmTier - 1)];
+    const livestockCount = this.animals.filter((a) => !a.isHelper).length;
+    return {
+      tier: this.farmTier,
+      tierName: tier.name,
+      livestockCount,
+      villagerCount: this.villagers.length,
+      revenuePerMin: this.computeRevenuePerMin(),
+      foodPerMin: this.computeFoodPerMin(),
+    };
+  }
+
+  private syncEstateToKingdom(headline?: string) {
+    this.onSyncToKingdom?.({
+      goldDelta: 0,
+      foodDelta: 0,
+      fishDelta: 0,
+      woodDelta: 0,
+      stoneDelta: 0,
+      oreDelta: 0,
+      metalDelta: 0,
+      estateSync: this.buildEstateSnapshot(),
+      headline,
+    });
   }
 
   private step(dt: number, realDt: number) {
@@ -3194,6 +3275,19 @@ export class FarmFrenzyEngine {
 
   dispose() {
     if (this.disposed) return;
+    // Settle any in-transit truck shipment so closing Farm Frenzy never loses goods or gold!
+    if (this.truckBusy) {
+      this.truckBusy = false;
+      const earned = this.truckPayloadGold;
+      this.gold += earned;
+      this.totalSalesGold += earned;
+      this.truckPayloadGold = 0;
+      if (this.truckBonusSync) {
+        this.onSyncToKingdom?.(this.truckBonusSync);
+        this.truckBonusSync = null;
+      }
+    }
+    this.syncEstateToKingdom();
     this.persist();
     this.disposed = true;
     cancelAnimationFrame(this.raf);
