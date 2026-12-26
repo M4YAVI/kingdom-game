@@ -42,7 +42,7 @@ import {
 } from './empireSystems';
 import { arcDegrees } from '../countries';
 import type { UnitType } from './units';
-import type { FarmSyncReward } from '../farm/farmTypes';
+import type { FarmEstateSnapshot, FarmSyncReward } from '../farm/farmTypes';
 
 /**
  * Campaign rules: full medieval-to-imperial economy (farming, fishing, mining, smelting metal,
@@ -252,6 +252,7 @@ interface SaveData {
   fortId: string;
   forts: Array<Pick<KingdomFort, 'id' | 'kingdom' | 'town' | 'garrison' | 'population' | 'unrest' | 'crop' | 'crisis' | 'crisisTimer'> & { devastation?: number }>;
   relations?: Record<KingdomId, KingdomRelation>;
+  farmEstate?: FarmEstateSnapshot | null;
 }
 
 const BASE_PRICES: Record<Good, number> = {
@@ -294,6 +295,7 @@ export class Realm {
   spies: SpyState = createInitialSpies();
   dynasty: DynastyState = createInitialDynasty();
   work: CitizenWorkState = createInitialWork();
+  farmEstate: FarmEstateSnapshot | null = null;
 
   private seasonT = 0;
   private weatherT = 35;
@@ -442,6 +444,12 @@ export class Realm {
       if (b.foodPerMin) sum.food += b.foodPerMin * lvl;
       if (b.fishPerMin) sum.fish += b.fishPerMin * lvl;
       if (b.metalPerMin) sum.metal += b.metalPerMin * lvl;
+    }
+    // Live Farm Frenzy 3D Estate passive gold, food & ranching families!
+    if (this.farmEstate) {
+      sum.gold += this.farmEstate.revenuePerMin;
+      sum.food += this.farmEstate.foodPerMin;
+      sum.men += this.farmEstate.tier * 8 + this.farmEstate.villagerCount * 2;
     }
     // Trade Carracks & Naval Engineering generate overseas maritime trade gold & fish!
     const seaMul = this.unlockedTechs.has('navalEngineering') ? 1.4 : 1;
@@ -797,14 +805,24 @@ export class Realm {
     }
 
     // Per-fort crisis, unrest, devastation, population & garrison updates
+    const estateCalmBonus = this.farmEstate ? this.farmEstate.tier * 0.25 : 0;
+    const estatePopPerSec = this.farmEstate ? (this.farmEstate.livestockCount * 0.12 + this.farmEstate.tier * 0.6) : 0;
     for (const f of this.forts) {
-      const calmSpeed = 1 + f.town.apothecary * 0.35 + f.town.walls * 0.15 + f.town.militiaHall * 0.25;
+      const calmSpeed =
+        1 +
+        f.town.apothecary * 0.35 +
+        f.town.walls * 0.15 +
+        f.town.militiaHall * 0.25 +
+        (isOurs(f) ? estateCalmBonus : 0);
       if ((f.devastation ?? 0) > 0) {
         f.devastation = Math.max(0, f.devastation - dt / 240);
       }
       if (f.crisis === 'none') {
         f.unrest = Math.max(0, f.unrest - (dt * calmSpeed) / 420);
         f.crop = Math.min(1, f.crop + dt / CROP_SECONDS);
+        if (isOurs(f) && estatePopPerSec > 0 && (this.food > 0 || this.fish > 0)) {
+          f.population = Math.min(250_000, f.population + estatePopPerSec * dt);
+        }
       } else {
         f.crisisTimer -= dt;
         if (f.crisis === 'drought') {
@@ -1692,6 +1710,7 @@ export class Realm {
         ...this.work,
         businesses: { ...this.work.businesses },
       },
+      farmEstate: this.farmEstate ? { ...this.farmEstate } : null,
     };
   }
 
@@ -1732,6 +1751,7 @@ export class Realm {
         devastation,
       })),
       relations: this.relations,
+      farmEstate: this.farmEstate,
     };
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify(data));
@@ -1766,6 +1786,9 @@ export class Realm {
           if (d.relations[id]) this.relations[id] = { ...this.relations[id], ...d.relations[id] };
         }
       }
+      if (d.farmEstate && typeof d.farmEstate.tier === 'number') {
+        this.farmEstate = { ...d.farmEstate };
+      }
       this.activeCrises = syncKingdomStats(this.relations, this.forts);
       return { army: d.army, veterancy: d.veterancy ?? 0, kills: d.kills ?? 0, fortId: d.fortId };
     } catch {
@@ -1773,8 +1796,26 @@ export class Realm {
     }
   }
 
-  /** Apply sales, kingdom food shipments, barter resources & diplomatic trade gains from Farm Frenzy 3D! */
-  applyFarmSync(reward: FarmSyncReward): string {
+  /** Apply sales, kingdom food shipments, citizen benefits, barter resources & diplomatic trade gains from Farm Frenzy 3D! */
+  applyFarmSync(reward: FarmSyncReward): string | null {
+    if (reward.estateSync) {
+      this.farmEstate = { ...reward.estateSync };
+    }
+    const hasResourceDelta =
+      reward.goldDelta > 0 ||
+      reward.foodDelta > 0 ||
+      reward.fishDelta > 0 ||
+      reward.woodDelta > 0 ||
+      reward.stoneDelta > 0 ||
+      reward.oreDelta > 0 ||
+      reward.metalDelta > 0 ||
+      Boolean(reward.unrestDelta) ||
+      Boolean(reward.populationDelta) ||
+      Boolean(reward.manpowerDelta) ||
+      Boolean(reward.feastsDelta) ||
+      Boolean(reward.legitimacyDelta) ||
+      Boolean(reward.relationBoost);
+
     if (reward.goldDelta > 0) {
       this.gold += reward.goldDelta;
       this.work.totalSalesGold += reward.goldDelta;
@@ -1785,7 +1826,30 @@ export class Realm {
     if (reward.stoneDelta > 0) this.stone += reward.stoneDelta;
     if (reward.oreDelta > 0) this.ore += reward.oreDelta;
     if (reward.metalDelta > 0) this.metal += reward.metalDelta;
-    this.work.jobsCompleted++;
+    if (reward.manpowerDelta && reward.manpowerDelta > 0) {
+      this.men = Math.min(Math.max(this.men, this.menCap()), this.men + reward.manpowerDelta);
+    }
+    if (reward.feastsDelta && reward.feastsDelta > 0) {
+      this.work.feasts += reward.feastsDelta;
+    }
+    if (reward.legitimacyDelta && reward.legitimacyDelta > 0) {
+      this.dynasty.legitimacy = Math.min(100, this.dynasty.legitimacy + reward.legitimacyDelta);
+    }
+
+    const ours = this.owned();
+    if (ours.length > 0) {
+      if (reward.unrestDelta && reward.unrestDelta < 0) {
+        for (const f of ours) {
+          f.unrest = Math.max(0, f.unrest + reward.unrestDelta);
+        }
+      }
+      if (reward.populationDelta && reward.populationDelta > 0) {
+        const perFort = reward.populationDelta / ours.length;
+        for (const f of ours) {
+          f.population = Math.min(250_000, Math.round(f.population + perFort));
+        }
+      }
+    }
 
     if (reward.relationBoost) {
       const { kingdomId, delta } = reward.relationBoost;
@@ -1796,6 +1860,10 @@ export class Realm {
         else if (rel.stance === 'neutral' && rel.relation >= 22) rel.stance = 'trade';
       }
     }
+
+    if (!hasResourceDelta && !reward.headline) return null;
+
+    if (hasResourceDelta) this.work.jobsCompleted++;
     const msg =
       reward.headline ??
       `FARM TRADE SYNCED: +${Math.round(reward.goldDelta)}g${reward.foodDelta > 0 ? `, +${Math.round(reward.foodDelta)} FOOD` : ''}!`;

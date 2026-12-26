@@ -638,6 +638,7 @@ export class WarsEarthEngine implements WarsWorld {
   private lastHudPush = 0;
   private onHud: (snap: WarsEarthHudSnap) => void;
   private onStats: (s: Stats) => void;
+  private onOpenFarm: (() => void) | null = null;
 
 
   constructor(
@@ -1971,7 +1972,7 @@ export class WarsEarthEngine implements WarsWorld {
     if (!at?.kind) return null;
     if (!isOurs(at.fort)) return `F · PILLAGE THE ${at.kind.toUpperCase()}`;
     if (at.kind === 'farm') return at.fort.crop > 0.75 ? 'F · HARVEST RIPE CROPS' : 'F · PLANT WHEAT SEEDS';
-    if (at.kind === 'pasture') return 'F · TEND ANIMALS (MILK, EGGS & MEAT)';
+    if (at.kind === 'pasture') return 'F · PLAY FARM FRENZY (ANIMALS & KINGDOM ECONOMY)';
     if (at.kind === 'fishery') return 'F · GO FISHING (FRESH FISH & PEARLS)';
     if (at.kind === 'mine' || at.kind === 'quarry') return 'F · MINE ORE & QUARRY STONE';
     if (at.kind === 'smelter') return 'F · SMELT ORE INTO METAL';
@@ -2008,6 +2009,11 @@ export class WarsEarthEngine implements WarsWorld {
     } else if (kind === 'farm') {
       this.doJob(fort.crop > 0.75 ? 'harvest' : 'plant');
     } else if (kind === 'pasture') {
+      if (this.onOpenFarm) {
+        this.setExternalModalOpen(true);
+        this.onOpenFarm();
+        return;
+      }
       this.doJob('animals');
     } else if (kind === 'fishery') {
       this.doJob('fish');
@@ -2045,6 +2051,10 @@ export class WarsEarthEngine implements WarsWorld {
     this.pushHud(true);
   }
 
+  setOnOpenFarm(cb: (() => void) | null) {
+    this.onOpenFarm = cb;
+  }
+
   setExternalModalOpen(open: boolean) {
     this.externalModalOpen = open;
     this.mouseDown = false;
@@ -2058,7 +2068,7 @@ export class WarsEarthEngine implements WarsWorld {
 
   applyFarmSync(reward: FarmSyncReward) {
     const msg = this.realm.applyFarmSync(reward);
-    this.pushFeed(msg.toUpperCase());
+    if (msg) this.pushFeed(msg.toUpperCase());
     this.persist();
     this.pushHud(true);
   }
@@ -4504,6 +4514,8 @@ export class WarsEarthEngine implements WarsWorld {
 
     const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTs) / 1000));
     this.lastTs = now;
+    // Pause background 3D rendering & combat while Farm Frenzy 3D is open full-screen.
+    if (this.externalModalOpen) return;
     // While the World War Globe is open, keep AI kings marching, fighting, and raiding LIVE!
     if (this.mapOpen) {
       if (this.status === 'playing' && this.mapSimSpeed > 0) {

@@ -1,4 +1,5 @@
 import type { KingdomId } from './earthKingdoms';
+import type { FarmEstateSnapshot } from '../farm/farmTypes';
 
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
 export type WeatherKind = 'clear' | 'rain' | 'storm' | 'snow';
@@ -109,6 +110,7 @@ export interface EmpireExtrasSnap {
   spies: SpyState;
   dynasty: DynastyState;
   work: CitizenWorkState;
+  farmEstate: FarmEstateSnapshot | null;
 }
 
 export const SEASON_ORDER: readonly Season[] = ['spring', 'summer', 'autumn', 'winter'];
